@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enhanced JEE Question Timer Tracker</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 20px; background-color: #f5f5f5; color: #333; }
+        .container { max-width: 800px; margin: 0 auto; background: white; border-radius: 10px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #2c3e50; margin-bottom: 10px; }
+        .config { display: flex; justify-content: center; margin-bottom: 20px; gap: 10px; }
+        .config input { padding: 5px; border: 1px solid #ddd; border-radius: 5px; width: 60px; }
+        .status { display: flex; justify-content: space-around; margin-bottom: 20px; padding: 15px; background: #ecf0f1; border-radius: 8px; }
+        .status-item { text-align: center; }
+        .status-label { font-weight: bold; font-size: 0.9em; }
+        .status-value { font-size: 1.5em; font-weight: bold; }
+        .timer-running { color: #27ae60; }
+        .timer-stopped { color: #e74c3c; }
+        .progress-bar { width: 100%; height: 10px; background: #ddd; border-radius: 5px; margin-bottom: 20px; overflow: hidden; }
+        .progress-fill { height: 100%; background: #3498db; transition: width 0.3s ease; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+        th, td { padding: 10px; text-align: center; border: 1px solid #ddd; }
+        th { background: #34495e; color: white; cursor: pointer; }
+        th:hover { background: #2c3e50; }
+        tr:nth-child(even) { background: #f9f9f9; }
+        .controls { display: flex; justify-content: center; gap: 10px; margin-bottom: 20px; }
+        .btn { padding: 10px 15px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; transition: background 0.2s; }
+        .btn-start { background: #27ae60; color: white; }
+        .btn-stop { background: #e74c3c; color: white; }
+        .btn-reset { background: #f39c12; color: white; }
+        .btn-flag { background: #9b59b6; color: white; }
+        .btn-nav { background: #3498db; color: white; width: 40px; }
+        .help { background: #fdf2e9; padding: 15px; border-radius: 8px; margin-top: 20px; }
+        .help h3 { margin-top: 0; color: #e67e22; }
+        .help ul { margin: 0; padding-left: 20px; }
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000; }
+        .modal-content { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 20px; border-radius: 10px; max-width: 400px; }
+        .close { float: right; font-size: 28px; font-weight: bold; cursor: pointer; }
+        @media (max-width: 600px) { .status, .controls { flex-direction: column; gap: 10px; } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Enhanced JEE Question Timer Tracker</h1>
+        <div class="config">
+            <label>Total Questions: <input type="number" id="totalQuestions" value="75" min="1" max="500"></label>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width: 0%;"></div></div>
+        <div class="status">
+            <div class="status-item">
+                <div class="status-label">Current Question</div>
+                <div class="status-value" id="currentQuestion">1</div>
+            </div>
+            <div class="status-item">
+                <div class="status-label">Question Timer</div>
+                <div class="status-value timer-stopped" id="questionTimer">0.00 s</div>
+            </div>
+            <div class="status-item">
+                <div class="status-label">Session Timer</div>
+                <div class="status-value" id="sessionTimer">0.00 s</div>
+            </div>
+        </div>
+        <table id="dataTable">
+            <thead>
+                <tr>
+                    <th onclick="sortTable(0)">Question #</th>
+                    <th onclick="sortTable(1)">Flagged Time (s)</th>
+                    <th onclick="sortTable(2)">Stopwatch Time (s)</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+        <div class="controls">
+            <button class="btn btn-start" onclick="startTimer()">Start</button>
+            <button class="btn btn-stop" onclick="stopTimer()">Stop</button>
+            <button class="btn btn-reset" onclick="resetTimer()">Reset</button>
+            <button class="btn btn-flag" onclick="flagTime()">Flag</button>
+            <button class="btn btn-nav" onclick="prevQuestion()">←</button>
+            <button class="btn btn-nav" onclick="nextQuestion()">→</button>
+        </div>
+        <div class="help">
+            <h3>Keyboard Shortcuts</h3>
+            <ul>
+                <li>S: Start Timer</li>
+                <li>E: Stop Timer</li>
+                <li>R: Reset Timer</li>
+                <li>F: Flag Current Time</li>
+                <li>N: Next Question</li>
+                <li>P: Previous Question</li>
+                <li>Ctrl+E: Export to Excel</li>
+                <li>Ctrl+C: Export to CSV</li>
+            </ul>
+        </div>
+    </div>
+    <div id="welcomeModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeModal()">&times;</span>
+            <h2>Welcome!</h2>
+            <p>This tool helps track time per JEE question. Set total questions, start timing, flag as needed, and export progress. Use shortcuts for efficiency.</p>
+            <button class="btn btn-start" onclick="closeModal()">Got It</button>
+        </div>
+    </div>
+
+    <script>
+        let totalQuestions = 75;
+        let currentQuestion = 1;
+        let questionStartTime = 0;
+        let sessionStartTime = 0;
+        let questionInterval = null;
+        let sessionInterval = null;
+        let isRunning = false;
+        let data = []; // {q: number, flagged: number|null, stopwatch: number}
+        let sortCol = 0;
+        let sortAsc = true;
+
+        // Load data from localStorage
+        function loadData() {
+            const saved = localStorage.getItem('jeeTrackerData');
+            if (saved) {
+                data = JSON.parse(saved);
+                totalQuestions = data.length || 75;
+                document.getElementById('totalQuestions').value = totalQuestions;
+                updateTable();
+                updateProgress();
+            } else {
+                initData();
+            }
+            if (!localStorage.getItem('jeeTrackerSeen')) showModal();
+        }
+
+        function initData() {
+            data = [];
+            for (let i = 1; i <= totalQuestions; i++) {
+                data.push({ q: i, flagged: null, stopwatch: 0 });
+            }
+            updateTable();
+        }
+
+        function updateTable() {
+            const tbody = document.querySelector('#dataTable tbody');
+            tbody.innerHTML = '';
+            data.forEach(row => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${row.q}</td>
+                    <td contenteditable="true" onblur="updateFlagged(${row.q - 1}, this.textContent || null)">${row.flagged !== null ? row.flagged.toFixed(2) : ''}</td>
+                    <td>${row.stopwatch.toFixed(2)}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function updateFlagged(index, value) {
+            data[index].flagged = value ? parseFloat(value) : null;
+            saveData();
+        }
+
+        function sortTable(col) {
+            if (sortCol === col) sortAsc = !sortAsc;
+            else { sortCol = col; sortAsc = true; }
+            data.sort((a, b) => {
+                let valA = col === 0 ? a.q : (col === 1 ? (a.flagged || 0) : a.stopwatch);
+                let valB = col === 0 ? b.q : (col === 1 ? (b.flagged || 0) : b.stopwatch);
+                return sortAsc ? valA - valB : valB - valA;
+            });
+            updateTable();
+        }
+
+        function startTimer() {
+            if (isRunning) return;
+            isRunning = true;
+            questionStartTime = performance.now();
+            sessionStartTime = sessionStartTime || performance.now();
+            document.getElementById('questionTimer').className = 'status-value timer-running';
+            questionInterval = requestAnimationFrame(updateQuestionTimer);
+            sessionInterval = requestAnimationFrame(updateSessionTimer);
+        }
+
+        function stopTimer() {
+            if (!isRunning) return;
+            isRunning = false;
+            const elapsed = (performance.now() - questionStartTime) / 1000;
+            data[currentQuestion - 1].stopwatch += elapsed;
+            updateTable();
+            saveData();
+            document.getElementById('questionTimer').className = 'status-value timer-stopped';
+            if (questionInterval) cancelAnimationFrame(questionInterval);
+            if (sessionInterval) cancelAnimationFrame(sessionInterval);
+        }
+
+        function resetTimer() {
+            stopTimer();
+            data[currentQuestion - 1].stopwatch = 0;
+            questionStartTime = 0;
+            document.getElementById('questionTimer').textContent = '0.00 s';
+            updateTable();
+            saveData();
+        }
+
+        function flagTime() {
+            stopTimer();
+            const elapsed = (performance.now() - questionStartTime) / 1000;
+            data[currentQuestion - 1].flagged = elapsed;
+            updateTable();
+            saveData();
+            nextQuestion();
+        }
+
+        function nextQuestion() {
+            if (currentQuestion < totalQuestions) {
+                stopTimer();
+                currentQuestion++;
+                document.getElementById('currentQuestion').textContent = currentQuestion;
+                updateProgress();
+            }
+        }
+
+        function prevQuestion() {
+            if (currentQuestion > 1) {
+                stopTimer();
+                currentQuestion--;
+                document.getElementById('currentQuestion').textContent = currentQuestion;
+                updateProgress();
+            }
+        }
+
+        function updateQuestionTimer() {
+            if (!isRunning) return;
+            const elapsed = (performance.now() - questionStartTime) / 1000;
+            document.getElementById('questionTimer').textContent = elapsed.toFixed(2) + ' s';
+            requestAnimationFrame(updateQuestionTimer);
+        }
+
+        function updateSessionTimer() {
+            const elapsed = sessionStartTime ? ((performance.now() - sessionStartTime) / 1000).toFixed(2) : '0.00';
+            document.getElementById('sessionTimer').textContent = elapsed + ' s';
+            if (sessionStartTime) requestAnimationFrame(updateSessionTimer);
+        }
+
+        function updateProgress() {
+            const progress = ((currentQuestion - 1) / totalQuestions) * 100;
+            document.getElementById('progressFill').style.width = progress + '%';
+        }
+
+        function exportToExcel() {
+            const ws = XLSX.utils.json_to_sheet(data.map(d => ({ 'Question #': d.q, 'Flagged Time (s)': d.flagged || '', 'Stopwatch Time (s)': d.stopwatch.toFixed(2) })));
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'JEE Tracker');
+            XLSX.writeFile(wb, 'jee_tracker.xlsx');
+        }
+
+        function exportToCSV() {
+            const csv = data.map(d => `${d.q},${d.flagged || ''},${d.stopwatch.toFixed(2)}`).join('\n');
+            const blob = new Blob([`Question #,Flagged Time (s),Stopwatch Time (s)\n${csv}`], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'jee_tracker.csv';
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function saveData() {
+            localStorage.setItem('jeeTrackerData', JSON.stringify(data));
+        }
+
+        function showModal() {
+            document.getElementById('welcomeModal').style.display = 'block';
+        }
+
+        function closeModal() {
+            document.getElementById('welcomeModal').style.display = 'none';
+            localStorage.setItem('jeeTrackerSeen', 'true');
+        }
+
+        // Event listeners
+        document.addEventListener('keydown', (e) => {
+            if (e.target.tagName === 'INPUT' || e.target.isContentEditable) return;
+            switch (e.key.toLowerCase()) {
+                case 's': startTimer(); break;
+                case 'e': if (e.ctrlKey) exportToExcel(); else stopTimer(); break;
+                case 'r': resetTimer(); break;
+                case 'f': flagTime(); break;
+                case 'n': nextQuestion(); break;
+                case 'p': prevQuestion(); break;
+            }
+        });
+
+        document.getElementById('totalQuestions').addEventListener('change', (e) => {
+            totalQuestions = parseInt(e.target.value) || 75;
+            const oldData = data;
+            data = [];
+            for (let i = 1; i <= totalQuestions; i++) {
+                const old = oldData.find(d => d.q === i);
+                data.push(old || { q: i, flagged: null, stopwatch: 0 });
+            }
+            if (currentQuestion > totalQuestions) currentQuestion = totalQuestions;
+            document.getElementById('currentQuestion').textContent = currentQuestion;
+            updateTable();
+            updateProgress();
+            saveData();
+        });
+
+        // Initialize
+        loadData();
+        updateProgress();
+    </script>
+</body>
+</html>
